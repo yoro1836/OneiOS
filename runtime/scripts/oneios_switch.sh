@@ -671,6 +671,13 @@ engine_pick() {
             esac
         fi
     fi
+    # The host row's default needs a prepared iOS root (iPhone18,2, 24B156) at <stage>/ikernel-root; nothing in
+    # the app makes one yet (docs/building.md section 6). Without it, keep the hosted path instead of stopping
+    # Android for a session that cannot start.
+    if [ "$ENGINE_FROM" = "this phone's host row" ] && [ ! -e "$STAGE/ikernel-root/sbin/launchd" ]; then
+        echo "Engine: xnu (this phone's host row defaults to ikernel, but $STAGE/ikernel-root has no iOS root)"
+        ENGINE=xnu ENGINE_FROM="this phone's host row, no ikernel-root"
+    fi
     case "$ENGINE" in
         xnu|ikernel) ;;
         *) refuse "engine '$ENGINE' (from $ENGINE_FROM) is not xnu or ikernel" ;;
