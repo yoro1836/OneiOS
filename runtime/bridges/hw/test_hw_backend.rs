@@ -210,7 +210,6 @@ fn host_device() {
         ("a55-225", "SM-A556E", "a55x", "s5e8845", "s5e8845", "Samsung", "galaxy-a55"),
         ("s24-exynos", "SM-S921N", "e1s", "s5e9945", "s5e9945", "Samsung", "galaxy-s24-exynos"),
         ("s24-plus-exynos", "SM-S926B", "e2s", "s5e9945", "s5e9945", "Samsung", "galaxy-s24-exynos"),
-        ("s24-snapdragon", "SM-S921U", "e1q", "pineapple", "SM8650", "QTI", "galaxy-s24-ultra"),
         ("mia3", "Mi A3", "laurel_sprout", "trinket", "SM6125", "QTI", "xiaomi-mi-a3"),
         ("flip6", "SM-F741B", "b6q", "pineapple", "SM8650", "QTI", "galaxy-flip6"),
         ("a35", "SM-A356B", "a35x", "s5e8835", "s5e8835", "Samsung", "galaxy-a35"),
@@ -228,6 +227,10 @@ fn host_device() {
         let (got, why) = detect(&p, &empty);
         assert!(got == want && (want == "unknown" || why.contains(model)), "{name}: {got} {why}");
     }
+    // The Snapdragon S24 shares SM-S921 with the Exynos one: not the Exynos row (it needs e1s/e2s or s5e9945); the
+    // SM8650 entry takes it.
+    let p = phone(&tmp, "s24-snapdragon", "SM-S921U", "e1q", "pineapple", "SM8650", "QTI");
+    assert_eq!(detect(&p, &empty).0, "galaxy-s24-ultra");
     // The Galaxy A55: the A56's frame and fallback, 2D first (the Xclipse 530's 3D is untested), evdev haptics
     // (sec_vibrator_inputff is a force-feedback device, so no treble haptics as on the A56).
     let a55 = host_find("galaxy-a55").unwrap();

@@ -1,0 +1,194 @@
+# Build the Metal plug-in for Samsung Xclipse phones (Galaxy S24 / S24+, Exynos 2400, Xclipse 940) for iOS 27.0.1
+# (iPhone18,2 24A446): RADV (radv-xclipse) in Turnip's place, userland/metal-xclipse/radv/README.md. On the xcode-27
+# runner, with Xcode's clang, ld and iPhoneOS SDK, so no PC toolchain and no Apple image: the link uses the SDK's stubs.
+#
+# The tree is OneiOS at the pin of userland/metal-xclipse/ci/oneios-tree.sh (the base this build ran on in ASoftware,
+# yoro1836/asoft-hosted) with userland/metal-xclipse/ put in; the build is build-linux.sh --xclipse (stage, radv, plugin,
+# finish), then radeon-bundle.sh names the bundle OneiOSRadeonMetal, the plug-in the kernel's AMD accelerator publishes.
+# The artifact "metal-xclipse" holds both bundles and the build record; release.yml's runtime job puts
+# OneiOSRadeonMetal.bundle into the 24A446 boot addon when .github/xclipse-metal-run.txt names a run of this workflow.
+name: metal-xclipse
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "userland/metal-xclipse/**"
+      - ".github/workflows/metal-xclipse.yml"
+
+concurrency:
+  group: metal-xclipse-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: xcode-27
+    timeout-minutes: 240
+    env:
+      TREE: ${{ github.workspace }}/oneios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: fork
+
+      - name: Xcode with the iPhoneOS SDK
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          pick=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$pick" ]; then sudo xcode-select -s "$pick/Contents/Developer"; fi
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          ver=$(sed -n 's/.*"Version" *: *"\([0-9.]*\)".*/\1/p' "$sdk/SDKSettings.json" | head -1)
+          # The deployment target: 27.0 with an iOS 27 or newer SDK, else the SDK's own (it still loads on iOS 27).
+          case "$ver" in
+            2[7-9]*|[3-9][0-9]*) min=27.0 ;;
+            *) min=${ver%.*}; [ -n "$min" ] || min=26.0 ;;
+          esac
+          echo "iPhoneOS SDK $ver at $sdk, deployment target $min"
+          {
+            echo "IOS_SDK=$sdk"
+            echo "IOS_LD=$(xcrun --sdk iphoneos --find ld)"
+            echo "IOS_CLANG=$(xcrun --sdk iphoneos --find clang)"
+            echo "IOS_MIN=$min"
+            echo "IOS_TARGET=arm64e-apple-ios$min"
+          } >> "$GITHUB_ENV"
+
+      - name: Homebrew's build tools
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          brew install ninja glslang shaderc spirv-tools bison flex llvm uv coreutils gnu-sed gpatch sccache
+          # The scripts are written for GNU tools (sha256sum, df --output, sed -i, patch --dry-run).
+          for f in coreutils gnu-sed gpatch; do echo "$(brew --prefix "$f")/libexec/gnubin" >> "$GITHUB_PATH"; done
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+
+      - name: Python for Mesa's and the plug-in's generators
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          uv venv --python 3.12 "$RUNNER_TEMP/py"
+          uv pip install --python "$RUNNER_TEMP/py/bin/python" meson mako pyyaml packaging
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+
+      - name: Rust 1.98.0 with rust-src (the metal2vulkan bridge builds std for the guest)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.0 --profile minimal
+          rustup +1.98.0 component add rust-src
+          cargo +1.98.0 --version
+
+      # The Rust bridge (metal2vulkan with std built for arm64e, fat LTO) is most of the build: about 21 of 25 minutes.
+      # sccache keys each rustc call by its inputs' contents, so a run that changes only RADV, a patch or the plug-in
+      # takes the unchanged crates from the cache. The cache is a directory restored from the newest earlier run and
+      # saved again after this one; cargo's downloaded crates ride along.
+      - name: The compiler cache from the last run
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: metal-xclipse-sccache-${{ github.run_id }}
+          restore-keys: metal-xclipse-sccache-
+
+      - name: sccache for rustc
+        run: |
+          set -euo pipefail
+          {
+            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
+            echo "SCCACHE_CACHE_SIZE=6G"
+            echo "RUSTC_WRAPPER=$(command -v sccache)"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          SCCACHE_DIR="$RUNNER_TEMP/sccache" sccache --show-stats | head -20
+
+      - name: The OneiOS tree with our metal/ changes
+        timeout-minutes: 10
+        run: fork/userland/metal-xclipse/ci/oneios-tree.sh "$TREE"
+
+      - name: The pinned sources
+        timeout-minutes: 45
+        working-directory: oneios
+        run: |
+          set -euo pipefail
+          kernel/fetch.sh Droid-VM-UniXNU
+          scripts/setup/get-references.sh NativeMetal NativeAdreno NativeMobileDisplay AdrenoPM4 metal2vulkan mesa-droidvm
+          scripts/setup/get-references.sh -l
+
+      - name: Build the Xclipse bundle (stage, radv, plugin, finish)
+        timeout-minutes: 180
+        working-directory: oneios
+        env:
+          METAL_DISK: ${{ github.workspace }}
+          METAL_BACKLIGHT_INC: ${{ github.workspace }}/fork/userland/metal-xclipse/backlight-head/BacklightMode.inc
+        run: |
+          set -euo pipefail
+          JOBS=$(sysctl -n hw.ncpu) userland/metal/build-linux.sh --xclipse 2>&1 | tee "$GITHUB_WORKSPACE/metal-xclipse.log"
+
+      - name: Compiler cache hits
+        if: always()
+        run: sccache --show-stats || true
+
+      - name: Check the bundle
+        timeout-minutes: 5
+        working-directory: oneios/out/userland-xclipse
+        run: |
+          set -euo pipefail
+          b=NativeAdrenoMetal.bundle
+          for f in "$b/NativeAdrenoMetal" "$b/libvulkan_freedreno.dylib" "$b/oneios-target" NativeAdrenoMetal.gpuaddon NativeAdrenoMetal.linux-build.txt; do
+            [ -s "$f" ] || { echo "::error::missing or empty: $f"; exit 1; }
+          done
+          for f in "$b/NativeAdrenoMetal" "$b/libvulkan_freedreno.dylib"; do echo "$(basename "$f"): $(lipo -archs "$f")"; done
+          nm -gU "$b/libvulkan_freedreno.dylib" | grep -q ' T _vk_icdGetInstanceProcAddr$' \
+            || { echo "::error::the bundle's Vulkan library does not export vk_icdGetInstanceProcAddr"; exit 1; }
+          nm -gU "$b/libvulkan_freedreno.dylib" | grep -q ' T _vkGetInstanceProcAddr$' \
+            || { echo "::error::the bundle's Vulkan library does not export vkGetInstanceProcAddr, which metal2vulkan opens it by"; exit 1; }
+          codesign -dvvv "$b/libvulkan_freedreno.dylib" 2>&1 | grep -E 'Identifier|CDHash' || true
+          find . -type f -print0 | xargs -0 shasum -a 256 | sort -k2 | tee NativeAdrenoMetal-xclipse.sha256
+          {
+            echo "### Xclipse Metal bundle"
+            echo '```'
+            cat NativeAdrenoMetal.linux-build.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The bundle as OneiOSRadeonMetal (the AMD accelerator's plug-in)
+        timeout-minutes: 5
+        working-directory: oneios
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/fork/userland/metal-xclipse/radeon-bundle.sh" out/userland-xclipse | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd out/userland-xclipse && find OneiOSRadeonMetal.bundle -type f -print0 | xargs -0 shasum -a 256 | sort -k2)
+
+      - name: Logs
+        if: always()
+        run: |
+          set -u
+          mkdir -p logs
+          cp metal-xclipse.log logs/ 2>/dev/null || true
+          cp oneios/out/metal-xclipse/radv/*.log logs/ 2>/dev/null || true
+          # The artifact cannot always be fetched: the end of each build log goes into the job log too.
+          for f in logs/*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::last 150 lines of $(basename "$f")"
+            tail -n 150 "$f"
+            echo "::endgroup::"
+          done
+          ls -l oneios/out/userland-xclipse 2>/dev/null || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: metal-xclipse
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            oneios/out/userland-xclipse
+            logs

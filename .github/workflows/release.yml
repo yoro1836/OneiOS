@@ -248,6 +248,9 @@ jobs:
     if: needs.plan.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # the Xclipse Metal plug-in from a run of metal-xclipse.yml (.github/xclipse-metal-run.txt)
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.plan.outputs.version }}
@@ -293,6 +296,35 @@ jobs:
         run: runtime/package/test.sh
       - name: Stage both pinned kernels and the verified guest plug-ins
         run: .github/scripts/stage-release-runtime.sh out/ci-release-inputs
+      - name: Which metal-xclipse run gives the Xclipse plug-in
+        id: xclipse
+        run: |
+          set -euo pipefail
+          run=$(grep -v '^#' .github/xclipse-metal-run.txt 2>/dev/null | tr -d ' \n' || true)
+          [[ -z $run || $run =~ ^[0-9]+$ ]] || { echo "::error::.github/xclipse-metal-run.txt is not a run id"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "xclipse metal run: ${run:-none (the 24A446 boot addon stays as staged)}"
+      - name: The Xclipse plug-in (metal-xclipse.yml's artifact)
+        if: steps.xclipse.outputs.run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: metal-xclipse
+          run-id: ${{ steps.xclipse.outputs.run }}
+          github-token: ${{ github.token }}
+          path: out/metal-xclipse-artifact
+      - name: OneiOSRadeonMetal (RADV, Galaxy S24 Exynos) into the 24A446 boot addon
+        if: steps.xclipse.outputs.run != ''
+        run: |
+          set -euo pipefail
+          b=$(find out/metal-xclipse-artifact -type d -name OneiOSRadeonMetal.bundle | head -1)
+          [ -n "$b" ] && [ -f "$b/OneiOSRadeonMetal" ] || { echo "::error::the artifact has no OneiOSRadeonMetal.bundle"; exit 1; }
+          [ "$(tr -d '\n' < "$b/oneios-target")" = "iPhone18,2 24A446" ] || { echo "::error::$b is for $(cat "$b/oneios-target"), not 24A446"; exit 1; }
+          g=$(find out/ci-release-inputs/guest/kernel -path '*/24A446/gpuaddon' | head -1)
+          [ -n "$g" ] && [ -f "$g.cdhashes" ] || { echo "::error::no staged 24A446 gpuaddon"; find out/ci-release-inputs/guest/kernel; exit 1; }
+          tools/oneios-tool/target/release/oneios-tool ios addon "$g.xclipse" --metal "$b" --merge "$g"
+          mv "$g.xclipse" "$g"; mv "$g.xclipse.cdhashes" "$g.cdhashes"
+          echo "24A446 boot addon: $(wc -c < "$g") bytes, $(wc -l < "$g.cdhashes") CDHashes:"; cat "$g.cdhashes"
+          grep -q ' addons/OneiOSRadeonMetal.bundle/OneiOSRadeonMetal$' "$g.cdhashes" || { echo "::error::the merged addon lists no OneiOSRadeonMetal"; exit 1; }
       - name: Package (refuses Apple files and what Android cannot load)
         run: tools/oneios-tool/target/release/oneios-tool build package "$VERSION"
       - name: The package's xnuhost and gpuctl have drm2kgsl

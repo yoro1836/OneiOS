@@ -214,8 +214,8 @@
         "e2s"
       ],
       "images": [
-        "24B156",
-        "24A446"
+        "24A446",
+        "24B156"
       ],
       "label": "Galaxy S24 / S24+ (SM-S921 / SM-S926, s5e9945)",
       "models": [
@@ -223,7 +223,7 @@
         "SM-S926"
       ],
       "name": "galaxy-s24-exynos",
-      "note": "On the Galaxy S24 / S24+ (Exynos 2400) this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s24-exynos host row (1080x2340@120 fallback, 720x1560 @2x frame); the Xclipse 940 draws in 2D until an amdgpu Metal plug-in for iOS 27 is in the kernel's gpuaddon. This switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S24 here. A return that fails restarts the phone into One UI.",
+      "note": "On the Galaxy S24 / S24+ (Exynos 2400) this app makes and starts iOS 27.0.1 (24A446) with OneiOS's galaxy-s24-exynos host row (1080x2340@120 fallback, 720x1560 @2x frame). The Xclipse 940 draws in 3D through the amdgpu renderer when the runtime's 24A446 boot addon carries the OneiOSRadeonMetal plug-in (RADV, userland/metal-xclipse), else in 2D; iOS 27.2.1 (24B156) runs in 2D. This switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S24 here. A return that fails restarts the phone into One UI.",
       "platforms": [
         "s5e9945",
         "erd9945"
