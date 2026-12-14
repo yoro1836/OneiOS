@@ -15,7 +15,7 @@ pub mod treble_power; // Project Treble read-only cpufreq, GPU devfreq, cooling,
 
 pub use host_device::{
     host_choose, host_describe, host_env_apply, host_env_describe, host_find, host_match, host_names, host_read,
-    host_table, host_tool, HostDevice, HostFacts,
+    host_table, host_tool, HostDevice, HostFacts, IKERNEL_DEFAULT,
 };
 pub use hw_backend::{fallback_allowed, hw_configure, hw_current, Backend, Bridge, HwSettingError, HwSettings};
 pub use hw_log::{missing, select};
