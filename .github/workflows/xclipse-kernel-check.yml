@@ -1,0 +1,32 @@
+# Whether the pinned iOS 27 kernels can publish the AMD (Xclipse) Metal accelerator: they must name the
+# OneiOSRadeonMetal plug-in and read oneios-gpu-amd (kernel/patches/oneios-hosted/gpu/OneiOSGpuChoice.h).
+name: xclipse kernel check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [kernel/release-kernel.txt, .github/workflows/xclipse-kernel-check.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Strings of each pinned kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while read -r tag sha; do
+            [ -n "$tag" ] || continue
+            d=$(mktemp -d)
+            gh release download "$tag" --repo akshaynexus/OneiOS --pattern 'xnu-*.tar.zst' --dir "$d"
+            printf '%s  %s\n' "$sha" "$d"/xnu-*.tar.zst | sha256sum -c -
+            tar --zstd -xf "$d"/xnu-*.tar.zst -C "$d" -- xnu.macho
+            echo "== $tag"
+            for s in OneiOSRadeonMetal OneiOSRadeonMetalDevice oneios-gpu-amd oneios-gpu-amd-cpu oneios-gpu-amd-gl NativeAdrenoMetal; do
+              printf '%-26s %s\n' "$s" "$(grep -c -a -- "$s" "$d/xnu.macho" || true)"
+            done
+          done < kernel/release-kernel.txt
