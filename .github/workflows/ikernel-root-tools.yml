@@ -30,6 +30,8 @@ jobs:
   tools:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust
@@ -93,3 +95,17 @@ jobs:
           name: ikernel-root-tools-linux-arm64
           path: out/ikernel-root-tools/
           retention-days: 30
+      - name: Publish as the ikernel-root-tools release (a plain download, no nightly.link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          d=out/ikernel-root-tools
+          tar -C "$d" -czf out/ikernel-root-tools-linux-arm64.tar.gz .
+          if gh release view ikernel-root-tools > /dev/null 2>&1; then
+            gh release upload ikernel-root-tools out/ikernel-root-tools-linux-arm64.tar.gz --clobber
+          else
+            gh release create ikernel-root-tools out/ikernel-root-tools-linux-arm64.tar.gz --prerelease \
+              --target "$GITHUB_SHA" --title "iKernel root tools (linux arm64)" \
+              --notes "oneios-tool, fwprep and scripts/ikernel-root/ for making the native iOS root on an arm64 Linux server."
+          fi
