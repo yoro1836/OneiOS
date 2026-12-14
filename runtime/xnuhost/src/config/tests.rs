@@ -2177,7 +2177,10 @@ fn session_mode() {
                 | "galaxy-s26"
                 | "galaxy-s23"
         );
-        assert_eq!(e.takeover, want_takeover, "{}", e.name);
+        // A native-runtime row (IKERNEL_DEFAULT: the S24 Exynos) allows the takeover engine=ikernel needs, and its
+        // hosted fallback (engine=xnu) keeps the hosted default.
+        let ikernel_default = bhw::IKERNEL_DEFAULT.contains(&e.name);
+        assert_eq!(e.takeover, want_takeover || ikernel_default, "{}", e.name);
         assert_eq!(e.config.contains(&"session-mode=takeover"), want_takeover, "{}", e.name);
     }
 
