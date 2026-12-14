@@ -82,7 +82,7 @@ jobs:
           d=out/ikernel-root-tools
           mkdir -p "$d"
           cp tools/oneios-tool/target/aarch64-unknown-linux-musl/release/oneios-tool out/fwprep-bin/target/aarch64-unknown-linux-musl/release/fwprep "$d/"
-          cp scripts/ikernel-root/server-make-root.sh scripts/ikernel-root/phone-install-root.sh "$d/"
+          cp scripts/ikernel-root/*.sh "$d/"
           chmod 755 "$d"/*
           file "$d"/oneios-tool "$d"/fwprep
           "$d/fwprep" install -h > /dev/null 2>&1 || "$d/fwprep" install -h 2>&1 | head -20
