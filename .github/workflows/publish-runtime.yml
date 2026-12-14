@@ -1,0 +1,40 @@
+# Put a build-and-release run's oneios-runtime artifact on the "runtime-ci" prerelease as a plain download, for a
+# phone that cannot use nightly.link. Input: the run id.
+name: publish-runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "build and release run id whose oneios-runtime artifact to publish"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$RUN_ID" in *[!0-9]*|'') echo "run_id must be a number"; exit 1;; esac
+          gh run download "$RUN_ID" -n oneios-runtime -D rt
+          ls -la rt
+          f=$(ls rt/*.tar.zst | head -n 1)
+          cp "$f" "oneios-runtime-run$RUN_ID-arm64.tar.zst"
+          (cd rt && sha256sum *.tar.zst)
+          notes="oneios-runtime from build and release run $RUN_ID (install in the app: I have the file)."
+          if gh release view runtime-ci > /dev/null 2>&1; then
+            gh release upload runtime-ci "oneios-runtime-run$RUN_ID-arm64.tar.zst" --clobber
+          else
+            gh release create runtime-ci "oneios-runtime-run$RUN_ID-arm64.tar.zst" --prerelease \
+              --target "$GITHUB_SHA" --title "CI runtime" --notes "$notes"
+          fi
