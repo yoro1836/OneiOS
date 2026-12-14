@@ -451,17 +451,24 @@ fn session_on_charger() {
     ms(80); // eight polls of the same state
     assert_eq!(heard.count(), 0);
 
+    // The two nodes are written one after the other, so a poll can land between them and report the half-written
+    // state first: a change is heard once it settles, within one more report.
+    let settled = |n: usize, ok: &dyn Fn(&Sample) -> bool| {
+        assert!(heard.wait(n + 1));
+        if !ok(&heard.last()) {
+            assert!(heard.wait(n + 2));
+        }
+        heard.last()
+    };
     write_node(r0, "usb", "online", "0\n");
     write_node(r0, "battery", "status", "Discharging\n");
-    assert!(heard.wait(1));
-    let last = heard.last();
+    let last = settled(0, &|l| !l.plugged && !l.full && !l.charging);
     assert!(!last.plugged && !last.full && !last.charging);
 
     let n = heard.count();
     write_node(r0, "usb", "online", "1\n");
     write_node(r0, "battery", "status", "Charging\n");
-    assert!(heard.wait(n + 1));
-    let last = heard.last();
+    let last = settled(n, &|l| l.plugged && l.charging);
     assert!(last.plugged && last.charging);
     let n = heard.count();
     ms(60);
