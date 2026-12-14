@@ -1,0 +1,88 @@
+# Tools to make the native runtime's iOS root (iPhone18,2, iOS 27.2.1 24B156) on an arm64 Linux server instead of
+# the phone: oneios-tool (its remotezip downloads the three IPSW members) and fwprep (the Rust oneios-fwprep crate,
+# built as `oneios-tool build ikernel fwprep` builds its host copy), both native aarch64-linux-gnu on GitHub's arm64
+# runner, with scripts/ikernel-root/ (server-make-root.sh, phone-install-root.sh). The artifact
+# "ikernel-root-tools-linux-arm64" holds all four.
+name: ikernel-root-tools
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ikernel-root/**"
+      - "tools/oneios-tool/**"
+      - ".github/workflows/ikernel-root-tools.yml"
+
+concurrency:
+  group: ikernel-root-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust
+        run: |
+          set -euo pipefail
+          command -v rustup > /dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable; }
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Cache Cargo dependencies and artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            tools/oneios-tool
+            out/fwprep-bin
+          shared-key: ikernel-root-tools
+      - name: oneios-tool
+        run: cargo build --locked --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tool
+      - name: fwprep
+        run: |
+          set -euo pipefail
+          w=out/fwprep-bin
+          mkdir -p "$w/src"
+          cat > "$w/Cargo.toml" <<TOML
+          [package]
+          name = "oneios-fwprep-bin"
+          version = "0.1.0"
+          edition = "2021"
+          license = "GPL-3.0-or-later"
+
+          [[bin]]
+          name = "fwprep"
+          path = "src/main.rs"
+
+          [dependencies]
+          oneios-fwprep = { path = "$GITHUB_WORKSPACE/tools/oneios-tool/crates/oneios-fwprep" }
+
+          [profile.release]
+          opt-level = 3
+          lto = "thin"
+          strip = "symbols"
+          TOML
+          sed -i 's/^          //' "$w/Cargo.toml"
+          printf '%s\n' '// SPDX-License-Identifier: GPL-3.0-or-later' 'fn main() {' '    std::process::exit(oneios_fwprep::main_args());' '}' > "$w/src/main.rs"
+          cp tools/oneios-tool/Cargo.lock "$w/Cargo.lock"
+          cargo build --release --manifest-path "$w/Cargo.toml"
+      - name: Package
+        run: |
+          set -euo pipefail
+          d=out/ikernel-root-tools
+          mkdir -p "$d"
+          cp tools/oneios-tool/target/release/oneios-tool out/fwprep-bin/target/release/fwprep "$d/"
+          cp scripts/ikernel-root/server-make-root.sh scripts/ikernel-root/phone-install-root.sh "$d/"
+          chmod 755 "$d"/*
+          file "$d"/oneios-tool "$d"/fwprep
+          "$d/fwprep" install -h > /dev/null 2>&1 || "$d/fwprep" install -h 2>&1 | head -20
+          "$d/oneios-tool" remotezip --help | head -5 || true
+          (cd "$d" && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ikernel-root-tools-linux-arm64
+          path: out/ikernel-root-tools/
+          retention-days: 30
