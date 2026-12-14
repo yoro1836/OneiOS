@@ -107,7 +107,7 @@ jobs:
             echo "RUSTC_WRAPPER=$(command -v sccache)"
             echo "CARGO_INCREMENTAL=0"
           } >> "$GITHUB_ENV"
-          SCCACHE_DIR="$RUNNER_TEMP/sccache" sccache --show-stats | head -20
+          SCCACHE_DIR="$RUNNER_TEMP/sccache" sccache --start-server && sccache --show-stats && sccache --stop-server || true
 
       - name: The OneiOS tree with our metal/ changes
         timeout-minutes: 10
