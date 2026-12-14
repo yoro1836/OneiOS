@@ -1,0 +1,40 @@
+# Put a build-and-release run's oneos-apk artifact on the "app-ci" prerelease as a plain download, for a phone that
+# cannot use nightly.link. Input: the run id.
+name: publish-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "build and release run id whose oneos-apk artifact to publish"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$RUN_ID" in *[!0-9]*|'') echo "run_id must be a number"; exit 1;; esac
+          gh run download "$RUN_ID" -n oneos-apk -D apk
+          ls -la apk
+          f=$(ls apk/*.apk | head -n 1)
+          cp "$f" "OneOS-oneios-run$RUN_ID-debug.apk"
+          sha256sum "OneOS-oneios-run$RUN_ID-debug.apk"
+          notes="OneOS app (yoro1836/OneOS oneios) from build and release run $RUN_ID."
+          if gh release view app-ci > /dev/null 2>&1; then
+            gh release upload app-ci "OneOS-oneios-run$RUN_ID-debug.apk" --clobber
+          else
+            gh release create app-ci "OneOS-oneios-run$RUN_ID-debug.apk" --prerelease \
+              --target "$GITHUB_SHA" --title "CI app" --notes "$notes"
+          fi
