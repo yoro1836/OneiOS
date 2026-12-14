@@ -283,6 +283,29 @@ pub const TABLE: &[HostDevice] = &[
         takeover: false,
     },
     HostDevice {
+        name: "galaxy-s24-exynos",
+        label: "Galaxy S24 / S24+ (SM-S921 / SM-S926, s5e9945)",
+        models: &["SM-S921", "SM-S926"],
+        devices: &["e1s", "e2s"],
+        socs: &["s5e9945"],
+        platforms: &["s5e9945", "erd9945"],
+        config: &[
+            "gpu=auto",
+            "panel-fallback=1080x2340@120",
+            "width=720",
+            "height=1560",
+            "scale=2",
+            "hz=60",
+            "return-graceful-ms=4000",
+            "astc=0",
+            "ram-heap=1",
+            "hw-backend-haptics=treble",
+            "hw-backend-fallback=1",
+        ],
+        env: &["ONEIOS_CPU_FAST_FIRST=1"],
+        takeover: false,
+    },
+    HostDevice {
         name: "xiaomi-mi-a3",
         label: "Xiaomi Mi A3 (laurel_sprout, SM6125)",
         models: &["Mi A3"],
@@ -468,7 +491,17 @@ pub fn matched(f: &Facts) -> Option<(&'static HostDevice, String)> {
     }) {
         return Some((e, format!("ro.product.model={}", f.model)));
     }
-    let candidates = || TABLE.iter().filter(|e| !matches!(e.name, "galaxy-s22-plus" | "galaxy-a35"));
+    // The Exynos S24 / S24+ share their model numbers with the Snapdragon ones (SM-S921U e1q, SM8650): this row needs
+    // the Exynos device or SoC as well, and a Snapdragon S24 goes on to the SoC's entry.
+    if let Some(e) = TABLE.iter().find(|e| {
+        e.name == "galaxy-s24-exynos"
+            && e.models.iter().any(|m| f.model.starts_with(m))
+            && (any_case(e.devices, &f.device) || any_case(e.socs, &f.soc_model))
+    }) {
+        return Some((e, format!("ro.product.model={}", f.model)));
+    }
+    let candidates =
+        || TABLE.iter().filter(|e| !matches!(e.name, "galaxy-s22-plus" | "galaxy-a35" | "galaxy-s24-exynos"));
     if !f.model.is_empty() {
         let model_matches = |e: &&HostDevice| e.models.iter().any(|m| f.model.starts_with(m));
         let hw_agrees = |e: &&HostDevice| {
@@ -584,6 +617,10 @@ mod tests {
         assert_eq!(name(&facts("SM-A556B", "a55x", "s5e8845", "s5e8845")), "galaxy-a55");
         assert_eq!(name(&facts("SM-A556E", "a55x", "s5e8845", "s5e8845")), "galaxy-a55");
         assert_eq!(name(&facts("", "a55x", "", "")), "galaxy-a55");
+        assert_eq!(name(&facts("SM-S921N", "e1s", "s5e9945", "s5e9945")), "galaxy-s24-exynos");
+        assert_eq!(name(&facts("SM-S926B", "e2s", "s5e9945", "s5e9945")), "galaxy-s24-exynos");
+        // a Snapdragon S24 (same model prefix) is not the Exynos row: its SoC's entry, the S24 Ultra's
+        assert_eq!(name(&facts("SM-S921U", "e1q", "SM8650", "pineapple")), "galaxy-s24-ultra");
         // The Galaxy Z Flip6 (docs/flip6.md): SM-F741, b6q, SM8650, pineapple — by model, codename, SoC and platform.
         assert_eq!(name(&facts("SM-F741B", "b6q", "pineapple", "SM8650")), "galaxy-flip6");
         assert_eq!(name(&facts("", "b6q", "", "")), "galaxy-flip6");

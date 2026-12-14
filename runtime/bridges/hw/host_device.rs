@@ -86,7 +86,7 @@ const NONE: &[&str] = &[];
 //     here. Marks as in docs/s25.md: [F] read from the source named, [I] inferred, [U] unknown until a phone shows it.
 // Match strings: the model prefixes and codenames are the phone gates' (scripts/port/verify-host.sh, docs/a56-oneos-fork.md);
 // a SoC or platform match alone means "this SoC's entry" (the S24 and S24+ on SM8650 get the S24 Ultra's: pen=auto finds no pen there).
-static TABLE: [HostDevice; 14] = [
+static TABLE: [HostDevice; 15] = [
     // The home device. [F] SM-S928*, e3q, SM8650 (verify-host.sh, the OneOS fork's gate); platform pineapple [F] (the
     // stock device tree, qcom/pineapple-v2.dts, docs/hardware.md). Defaults: pen=auto, encoder=auto (below).
     // The model prefix takes every S24 Ultra model number (docs/hardware.md 7h, "The S24 Ultra's models"; the record
@@ -519,6 +519,37 @@ static TABLE: [HostDevice; 14] = [
         env: NONE,
         takeover: false,
     },
+    // Galaxy S24 / S24+ (Exynos 2400 / s5e9945, Xclipse 940; e1s SM-S921, e2s SM-S926). [F] the owner's SM-S921N
+    // (2026-12-13, asoft-xclipse probe): /dev/dri/renderD128 is sgpu on the amdgpu UAPI, version 3.42.0, device 0x73a0,
+    // family 147 (AMDGPU_FAMILY_XCLIPSE), kernel 6.1, MemTotal 7.6 GB, one 1080x2340 panel at 120 Hz. gpu=auto: the
+    // amdgpu renderer is taken only when the kernel's gpuaddon carries an amdgpu Metal plug-in and its self-test passes,
+    // else 2D as the S26 Exynos. ram-heap=1 [I]: the same sgpu driver as the A55's (its PRIME import calls
+    // dma_buf->ops->get_flags, which a udmabuf lacks). The guest frame 720x1560 @2x at 60 Hz as the A56/A55 (2.25x fewer
+    // pixels for the CPU compositor while 2D). The 10-core Exynos 2400 (1 X4, 5 A720, 4 A520) gets
+    // ONEIOS_CPU_FAST_FIRST=1 as the S26 Exynos; haptics on the AIDL vibrator HAL with the evdev search as fallback [I].
+    HostDevice {
+        name: "galaxy-s24-exynos",
+        label: "Galaxy S24 / S24+ (SM-S921 / SM-S926, s5e9945)",
+        models: &["SM-S921", "SM-S926"],
+        devices: &["e1s", "e2s"],
+        socs: &["s5e9945"],
+        platforms: &["s5e9945", "erd9945"],
+        config: &[
+            "gpu=auto",
+            "panel-fallback=1080x2340@120",
+            "width=720",
+            "height=1560",
+            "scale=2",
+            "hz=60",
+            "return-graceful-ms=4000",
+            "astc=0",
+            "ram-heap=1",
+            "hw-backend-haptics=treble",
+            "hw-backend-fallback=1",
+        ],
+        env: &["ONEIOS_CPU_FAST_FIRST=1"],
+        takeover: false,
+    },
     // Xiaomi Mi A3 (laurel_sprout, SM6125 / Snapdragon 665 / Trinket; docs/laurel-sprout.md,
     // profiles/host-xiaomi-mi-a3-sm6125.toml). [F] Mi A3, laurel_sprout, SM6125/Trinket, platform trinket
     // (akshaynexus/iOSPlus10 laurel-sprout b2ffcac): 4x Kryo 260 Gold (0x51AF8002) + 4x Kryo 260 Silver (0x51AF8014),
@@ -830,7 +861,17 @@ pub fn host_match(f: &HostFacts) -> Option<(&'static HostDevice, String)> {
     }) {
         return Some((e, format!("ro.product.model={}", f.model)));
     }
-    let candidates = || TABLE.iter().filter(|e| !matches!(e.name, "galaxy-s22-plus" | "galaxy-a35"));
+    // The Exynos S24 / S24+ share their model numbers with the Snapdragon ones (SM-S921U e1q, SM8650): this row needs
+    // the Exynos device or SoC as well, and a Snapdragon S24 goes on to the SoC's entry.
+    if let Some(e) = TABLE.iter().find(|e| {
+        e.name == "galaxy-s24-exynos"
+            && e.models.iter().any(|m| f.model.starts_with(m))
+            && (any_case(e.devices, &f.device) || any_case(e.socs, &f.soc_model))
+    }) {
+        return Some((e, format!("ro.product.model={}", f.model)));
+    }
+    let candidates =
+        || TABLE.iter().filter(|e| !matches!(e.name, "galaxy-s22-plus" | "galaxy-a35" | "galaxy-s24-exynos"));
     if !f.model.is_empty() {
         let model_matches = |e: &&HostDevice| e.models.iter().any(|m| f.model.starts_with(m));
         let hw_agrees = |e: &&HostDevice| {

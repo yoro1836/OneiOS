@@ -169,7 +169,7 @@ fn host_device() {
     assert!(std::ptr::eq(host_find("GALAXY-S23").unwrap(), &t[11]) && host_find("pixel").is_none());
     assert_eq!(
         host_names(),
-        "galaxy-s24-ultra, galaxy-s25-ultra, galaxy-s25, galaxy-s25-plus, galaxy-s26-ultra, galaxy-s26, galaxy-s26-exynos, galaxy-a56, galaxy-a55, xiaomi-mi-a3, galaxy-flip6, galaxy-s23, galaxy-s22-plus, galaxy-a35"
+        "galaxy-s24-ultra, galaxy-s25-ultra, galaxy-s25, galaxy-s25-plus, galaxy-s26-ultra, galaxy-s26, galaxy-s26-exynos, galaxy-a56, galaxy-a55, galaxy-s24-exynos, xiaomi-mi-a3, galaxy-flip6, galaxy-s23, galaxy-s22-plus, galaxy-a35"
     );
 
     // Each known phone by its model (the phone gates' properties).
@@ -207,6 +207,9 @@ fn host_device() {
         ("a56", "SM-A566E", "a56x", "s5e8855", "s5e8855", "Samsung", "galaxy-a56"),
         ("a55", "SM-A556B", "a55x", "s5e8845", "s5e8845", "Samsung", "galaxy-a55"),
         ("a55-225", "SM-A556E", "a55x", "s5e8845", "s5e8845", "Samsung", "galaxy-a55"),
+        ("s24-exynos", "SM-S921N", "e1s", "s5e9945", "s5e9945", "Samsung", "galaxy-s24-exynos"),
+        ("s24-plus-exynos", "SM-S926B", "e2s", "s5e9945", "s5e9945", "Samsung", "galaxy-s24-exynos"),
+        ("s24-snapdragon", "SM-S921U", "e1q", "pineapple", "SM8650", "QTI", "galaxy-s24-ultra"),
         ("mia3", "Mi A3", "laurel_sprout", "trinket", "SM6125", "QTI", "xiaomi-mi-a3"),
         ("flip6", "SM-F741B", "b6q", "pineapple", "SM8650", "QTI", "galaxy-flip6"),
         ("a35", "SM-A356B", "a35x", "s5e8835", "s5e8835", "Samsung", "galaxy-a35"),

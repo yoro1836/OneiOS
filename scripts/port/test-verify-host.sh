@@ -78,6 +78,11 @@ grep -qF "profile ok (a56)" "$T/out" || fail "A56 profile line"
 phone SM-A566E a56x s5e8855 s5e8855 none;  expect 0 "amdgpu render node: none" "an A56 without the render node says so"
 # The Galaxy A55 (docs/a55.md): SM-A556, a55x, s5e8845; its kernel reports sgpu on the amdgpu UAPI.
 phone SM-A556B a55x s5e8845 s5e8845 amdgpu; expect 0 "profile ok (a55)" "the A55 (SM-A556B) passes"
+# The Galaxy S24 / S24+ Exynos: SM-S921 e1s / SM-S926 e2s on s5e9945, sgpu on the amdgpu UAPI.
+phone SM-S921N e1s s5e9945 s5e9945 amdgpu; expect 0 "profile ok (s24-exynos)" "the S24 Exynos (SM-S921N) passes"
+phone SM-S926B e2s s5e9945 s5e9945 amdgpu; expect 0 "profile ok (s24-exynos)" "the S24+ Exynos (SM-S926B) passes"
+phone SM-S921N e1s s5e9945 s5e9945 amdgpu; expect 0 "amdgpu render node: /dev/dri/renderD128" "the S24 Exynos reports its render node"
+phone SM-S921U e1q SM8650 SM8650 none;       expect 2 "soc=SM8650 (expected s5e9945)" "a Snapdragon S24 is not the Exynos row"
 grep -qF "drm driver: sgpu" "$T/out" || fail "the A55's DRM driver line"
 for m in SM-A556E SM-A5560; do
   phone "$m" a55x s5e8845 s5e8845 amdgpu; expect 0 "profile ok (a55)" "the A55 $m passes"

@@ -13,6 +13,8 @@
 #   SM-A566* a56x s5e8855  Galaxy A56 (docs/a56.md)                      Xclipse 540, amdgpu
 #   SM-A356B a35x s5e8835 Galaxy A35 5G (docs/a35.md)                   Mali-G68 (2D)
 #   SM-A556* a55x s5e8845  Galaxy A55 (docs/a55.md)                      Xclipse 530, sgpu/amdgpu (2D)
+#   SM-S921* e1s  s5e9945  Galaxy S24 (Exynos)                          Xclipse 940, sgpu/amdgpu
+#   SM-S926* e2s  s5e9945  Galaxy S24+ (Exynos)                         Xclipse 940, sgpu/amdgpu
 #   Mi A3    laurel_sprout SM6125/trinket Xiaomi Mi A3 (docs/laurel-sprout.md) Adreno 610, KGSL (4.14 often lacks udmabuf -> 2D)
 # Stand-in (host tests, scripts/port/test-verify-host.sh): VERIFY_HOST_GETPROP names the getprop to run,
 # VERIFY_HOST_ROOT is prefixed to every /sys and /dev path.
@@ -47,8 +49,10 @@ case "$MODEL" in
   SM-A566*) HOST=a56 WANT_DEVICE=a56x WANT_SOC=s5e8855 ;;
   SM-A356B) HOST=a35 WANT_DEVICE=a35x WANT_SOC=s5e8835 ;;
   SM-A556*) HOST=a55 WANT_DEVICE=a55x WANT_SOC=s5e8845 ;;
+  SM-S921*) HOST=s24-exynos WANT_DEVICE=e1s WANT_SOC=s5e9945 ;;
+  SM-S926*) HOST=s24-exynos WANT_DEVICE=e2s WANT_SOC=s5e9945 ;;
   "Mi A3"*) HOST=xiaomi-mi-a3 WANT_DEVICE=laurel_sprout WANT_SOC=SM6125 ;;
-  *) echo "verify-host: unsupported model (need SM-S928, SM-S938, SM-S931, SM-S936, SM-S948, SM-F741, SM-S911, SM-S906, SM-S942/SM-S941/SC-51G/SCG36, SM-A566, SM-A556, SM-A356B or Mi A3)" >&2; exit 2 ;;
+  *) echo "verify-host: unsupported model (need SM-S928, SM-S938, SM-S931, SM-S936, SM-S948, SM-F741, SM-S911, SM-S906, SM-S942/SM-S941/SC-51G/SCG36, SM-A566, SM-A556, SM-S921/SM-S926, SM-A356B or Mi A3)" >&2; exit 2 ;;
 esac
 if [ "$HOST" = xiaomi-mi-a3 ]; then
   case "$SOC:$BOARD" in
@@ -65,7 +69,7 @@ echo "verify-host: profile ok ($HOST)"
 if [ -r "$R/sys/class/kgsl/kgsl-3d0/device/chipid" ]; then
   printf 'kgsl chipid: '
   cat "$R/sys/class/kgsl/kgsl-3d0/device/chipid" 2>/dev/null || true
-elif [ "$HOST" = a56 ] || [ "$HOST" = a55 ]; then
+elif [ "$HOST" = a56 ] || [ "$HOST" = a55 ] || [ "$HOST" = s24-exynos ]; then
   # Xclipse (sgpu, the amdgpu UAPI): the render node the A56's fork opened and xnuhost's gpu3d_amdgpu serves when
   # the session asks for 3D. On the A55 the host row keeps gpu=2d (docs/a55.md).
   if [ -e "$R/dev/dri/renderD128" ]; then
