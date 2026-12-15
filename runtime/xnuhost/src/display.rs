@@ -3191,39 +3191,39 @@ mod kms {
         open_path("/dev/dri/card0")
     }
 
-    /// Opens the KMS display card: `/dev/dri/card0` on the Samsung default (unchanged); in Treble mode probes
-    /// `/dev/dri/card0..card7` for a card with a connected built-in panel connector (`DSI`, `eDP`, `LVDS`, `DPI`),
-    /// falling back to `/dev/dri/card0`.
-    pub fn open_for_backend(treble: bool) -> Option<(std::os::fd::OwnedFd, String)> {
-        if !treble {
-            return open().map(|fd| (fd, "/dev/dri/card0".to_owned()));
+    /// Whether the card behind `raw` has a connected built-in panel connector (`DSI`, `eDP`, `LVDS`, `DPI`).
+    fn has_panel(raw: std::os::fd::RawFd) -> bool {
+        let mut connectors = [0u32; 16];
+        let mut res =
+            CardRes { connector_id_ptr: connectors.as_mut_ptr() as u64, count_connectors: 16, ..Default::default() };
+        if !call(raw, GETRESOURCES, &mut res) || res.count_connectors == 0 {
+            return false;
         }
-        if let Some(info) = onebridges::hw::treble::discover_drm_card("") {
-            if let Some(fd) = open_path(&info.card_path) {
-                return Some((fd, info.card_path));
+        connectors.iter().take(res.count_connectors.min(16) as usize).any(|&id| {
+            let mut conn = Connector { connector_id: id, ..Default::default() };
+            call(raw, GETCONNECTOR, &mut conn)
+                && conn.connection == 1
+                && crate::config::panel_connector(conn.connector_type)
+        })
+    }
+
+    /// Opens the KMS display card: `/dev/dri/card0` when it has a connected built-in panel connector (`DSI`, `eDP`,
+    /// `LVDS`, `DPI`), else the first of `/dev/dri/card1..card7` that has one (the Galaxy S24 Exynos: card0 is the
+    /// Xclipse GPU, the panel's DSI-1 is on card1), falling back to `/dev/dri/card0`. Treble mode asks the
+    /// sysfs discovery first.
+    pub fn open_for_backend(treble: bool) -> Option<(std::os::fd::OwnedFd, String)> {
+        if treble {
+            if let Some(info) = onebridges::hw::treble::discover_drm_card("") {
+                if let Some(fd) = open_path(&info.card_path) {
+                    return Some((fd, info.card_path));
+                }
             }
         }
         for idx in 0..8u32 {
             let path = format!("/dev/dri/card{idx}");
             let Some(fd) = open_path(&path) else { continue };
-            let raw = fd.as_raw_fd();
-            let mut connectors = [0u32; 16];
-            let mut res = CardRes {
-                connector_id_ptr: connectors.as_mut_ptr() as u64,
-                count_connectors: 16,
-                ..Default::default()
-            };
-            if !call(raw, GETRESOURCES, &mut res) || res.count_connectors == 0 {
-                continue;
-            }
-            for &id in connectors.iter().take(res.count_connectors.min(16) as usize) {
-                let mut conn = Connector { connector_id: id, ..Default::default() };
-                if call(raw, GETCONNECTOR, &mut conn)
-                    && conn.connection == 1
-                    && crate::config::panel_connector(conn.connector_type)
-                {
-                    return Some((fd, path));
-                }
+            if has_panel(fd.as_raw_fd()) {
+                return Some((fd, path));
             }
         }
         open().map(|fd| (fd, "/dev/dri/card0".to_owned()))
@@ -3505,8 +3505,8 @@ fn drm_init(c: &Config) -> Result<Drm, ()> {
         loge!("display: /dev/dri/card0: {}", std::io::Error::last_os_error());
         return Err(());
     };
-    if treble && card_path != "/dev/dri/card0" {
-        logi!("display: treble: selected KMS card {card_path}");
+    if card_path != "/dev/dri/card0" {
+        logi!("display: selected KMS card {card_path} (its built-in panel is connected)");
     }
     let raw = fd.as_raw_fd();
     if !kms::call::<u8>(raw, kms::SET_MASTER, std::ptr::null_mut()) {
@@ -5928,7 +5928,7 @@ pub fn init(c: &Config) -> Result<(u32, u32, u32), Failed> {
         logi!(
             "display: the panel's modes were not read ({}): {}x{} at {} Hz assumed ({})",
             if session {
-                "no helper's report and no connected built-in panel in /dev/dri/card0"
+                "no helper's report and no connected built-in panel in /dev/dri/card0..7"
             } else {
                 "a bench run"
             },
