@@ -104,6 +104,11 @@ root_only() {
 conf() { # <file> <key>: the value of key=value, first match
     sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
 }
+# <plist> <key>: the <string> after <key>key</key> in an XML plist (iOS's SystemVersion.plist), "" otherwise.
+plist_string() {
+    tr -d '\r\n\t' < "$1" 2>/dev/null | sed -n "s|.*<key>$2</key> *<string>\([^<]*\)</string>.*|\1|p" | head -n 1 |
+        LC_ALL=C tr -c 'A-Za-z0-9.\n' '?' | cut -c1-32
+}
 boot_id() { cat "$T/proc/sys/kernel/random/boot_id" 2>/dev/null; }
 # "dev:inode:size:mtime" of a file: what root recorded when it staged it.
 file_id() { stat -c '%d:%i:%s:%Y' "$1" 2>/dev/null; }
@@ -484,6 +489,22 @@ stage_checks() {
     # The image set: its format must be one this runtime boots.
     checking "Checking staged iOS image…"
     IC="$STAGE/image.conf"
+    # No image set, and the iOS root iKernel reads from is in place (the app's ikroot: <stage>/ikernel-root with
+    # its data disk, disks/disk0s1): engine=ikernel needs nothing of image/ (xnuhost --mode ikernel reads only the
+    # xnuhost.conf files there, leniently, and the root sits beside it). The engine is held to ikernel (engine_pick).
+    if [ ! -e "$IC" ] && [ ! -e "$STAGE/image" ] && [ ! -L "$STAGE/image" ] && [ -e "$STAGE/ikernel-root/sbin/launchd" ]; then
+        root_only "$STAGE/ikernel-root" || refuse "the iOS root ($STAGE/ikernel-root) is not root's"
+        [ -f "$STAGE/disks/disk0s1" ] && [ ! -L "$STAGE/disks/disk0s1" ] ||
+            refuse "the iOS root has no data disk ($STAGE/disks/disk0s1): put the iOS root in again in the OneOS app"
+        [ -f "$STAGE/runtime/bin/ikernel" ] && [ -x "$STAGE/runtime/bin/ikernel" ] ||
+            refuse "only an iOS root is staged, and the runtime ${R_VERSION:-?} lacks bin/ikernel: get a runtime with iKernel"
+        IKROOT_ONLY=1 I_FORMAT=ikernel-root
+        SV="$STAGE/ikernel-root/System/Library/CoreServices/SystemVersion.plist"
+        I_VERSION=$(plist_string "$SV" ProductVersion)
+        I_BUILD=$(plist_string "$SV" ProductBuildVersion)
+        I_VERSION=${I_VERSION:-?} I_BUILD=${I_BUILD:-?}
+        return 0
+    fi
     [ -f "$IC" ] && [ -d "$STAGE/image" ] && [ ! -L "$STAGE/image" ] ||
         refuse "no iOS image set is staged: import the one you built with OneiOS's scripts in the OneOS app"
     root_only "$IC" && root_only "$STAGE/image" || refuse "the staged image set is not root's"
@@ -674,6 +695,14 @@ engine_pick() {
     # The host row's default needs a prepared iOS root (iPhone18,2, 24B156) at <stage>/ikernel-root; nothing in
     # the app makes one yet (docs/building.md section 6). Without it, keep the hosted path instead of stopping
     # Android for a session that cannot start.
+    # Only an iOS root is staged (stage_checks: no image set): nothing but engine=ikernel can start from it.
+    if [ "${IKROOT_ONLY:-0}" = 1 ]; then
+        case "$ENGINE_FROM" in
+            default) ENGINE=ikernel ENGINE_FROM="the iOS root (no image set is staged)" ;;
+            *) [ "$ENGINE" = ikernel ] ||
+                refuse "engine '$ENGINE' (from $ENGINE_FROM) needs an iOS image set, and only the iOS root for iKernel is staged: choose engine ikernel" ;;
+        esac
+    fi
     if [ "$ENGINE_FROM" = "this phone's host row" ] && [ ! -e "$STAGE/ikernel-root/sbin/launchd" ]; then
         echo "Engine: xnu (this phone's host row defaults to ikernel, but $STAGE/ikernel-root has no iOS root)"
         ENGINE=xnu ENGINE_FROM="this phone's host row, no ikernel-root"
