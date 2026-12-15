@@ -800,6 +800,14 @@ rc_kind() {
         END { if (c) print "critical"; else if (f) print "found" }' "$@" 2>/dev/null
 }
 mem_avail() { awk '$1 == "MemAvailable:" { print int($2 / 1024); exit }' "$P/meminfo" 2>/dev/null; }
+# The switch's last step, kept where a kernel panic cannot lose it: control/laststep and the kernel's log, then sync.
+# A panic leaves the session's logs unwritten (their blocks never reach the disk), so this line is what says how far
+# the switch got. One UI's next boot keeps it until the next switch.
+step() {
+    printf '%s %s\n' "$(date +%T)" "$1" > "$CTL/laststep" 2>/dev/null
+    [ ! -c "$T/dev/kmsg" ] || echo "oneios: $1" > "$T/dev/kmsg" 2>/dev/null
+    sync_bounded
+}
 # The stops (--takeover-stops), after zygote's stop and system_server's end, before the stop loop and xnuhost start:
 # each name that runs and is not critical is written to control/base/stopped first, then ctl.stop; then up to 5 s for
 # init to say each is no longer running, so that xnuhost's ram=auto sees the RAM they held. Nothing persistent: a
@@ -2403,6 +2411,7 @@ fi
 # From here One UI's framework is down: the return starts it again. Without
 # this mark the return only tidies up (a switch that ended before the stop).
 echo "$(date +%s)" > "$CTL/stopped"
+step "stopping zygote and system_server"
 setprop ctl.stop zygote
 [ -n "$(getprop init.svc.zygote_secondary)" ] && setprop ctl.stop zygote_secondary
 n=0
@@ -2410,6 +2419,7 @@ while [ $n -lt 50 ] && pidof system_server >/dev/null 2>&1; do sleep 0.2; n=$((n
 kill -9 $(pidof system_server) 2>/dev/null
 kill -9 $(pidof zygote64) $(pidof zygote) 2>/dev/null
 rmdir "$CTL/stop.lock" 2>/dev/null
+step "clock caps"
 # system_server is gone, so nothing of One UI writes the clock caps any more.
 clocks_tops
 # The Android takeover's CPU cap: case 45/47/50 C, battery 50/52/55 C; only battery level 3 asks for return.
@@ -2424,10 +2434,13 @@ if [ "$SMODE" = takeover ]; then
     else echo "CPU cap (Android takeover): did not start within 2 s (log $CTL/cpu-cap.log): the session goes on without it"; fi
     # Its stops (takeover_stops): recorded in control/base/stopped before each, so the stop loop below keeps them
     # stopped and every return starts them again; before xnuhost, so that ram=auto gives the guest what they held.
+    step "takeover stops"
     takeover_stops
     # Its memory steps (takeover_memory): the caches dropped, zram compacted, vm.swappiness if the image asks for it.
+    step "takeover memory"
     takeover_memory
 fi
+step "stop loop, USB watcher, softdog"
 "$BB" setsid /system/bin/sh "$SELF" --stop-loop "$X" </dev/null >/dev/null 2>&1 &
 echo $! > "$CTL/stop-loop.pid"
 # UsbDeviceManager went with system_server: from here the USB watcher keeps
@@ -2451,6 +2464,7 @@ echo "One UI's zygote: $(getprop init.svc.zygote); system_server: $(pidof system
 return_asked && end_for_return "xnuhost was started"
 
 echo "=== [4/5] $(date +%T) Starting xnuhost ==="
+step "starting xnuhost"
 screen status "Starting xnuhost"
 # A new mount namespace made from init's; --inner binds the stage over /data
 # there and execs xnuhost, so the pid it writes is xnuhost's own.
@@ -2487,6 +2501,7 @@ echo "$XP" > "$CTL/xnuhost.pid.tmp" && mv -f "$CTL/xnuhost.pid.tmp" "$CTL/xnuhos
 return_asked && end_for_return "the session entered running"
 echo running > "$CTL/state"
 echo "xnuhost: pid $XP in mount namespace $XNS, log $SESSION/xnuhost.log"
+step "xnuhost running (pid $XP)"
 
 # The guest's screen: the runtime's display helper, when it carries one. It
 # runs here, on One UI's side (it needs surfaceflinger's binder and the

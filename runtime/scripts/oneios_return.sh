@@ -113,6 +113,9 @@ step() { # <title> <seconds>
     echo "$1" 2>/dev/null > "$CTL/return.step"
     echo "$(($2 * STEP_K)) $1" 2>/dev/null > "$CTL/return.watch"
     say "=== $1 ==="
+    # Kept through a kernel panic, which leaves return.log unwritten: the kernel's log and a sync (control/return.step).
+    [ ! -c "$T/dev/kmsg" ] || echo "oneios return: $1" 2>/dev/null > "$T/dev/kmsg"
+    sync_bounded
 }
 # sync, waited for 5 s at most: a sync that stands still (a stuck disk or
 # FUSE) must not keep the reboot's last resorts from running.
